@@ -236,4 +236,19 @@ export function getUserFromCookieServer(cookieStore) {
   }
 }
 
+/**
+ * Read the session meta (capabilities + sponsor) from the cookie store
+ * server-side, for capability-based gating in Next.js layouts. Returns
+ * { capabilities, sponsor } with nulls when absent/invalid.
+ */
+export function getSessionMetaFromCookieServer(cookieStore) {
+  const cookie = cookieStore.get(META_COOKIE);
+  if (!cookie?.value) return { capabilities: null, sponsor: null };
+  try {
+    return JSON.parse(decodeURIComponent(cookie.value));
+  } catch {
+    return { capabilities: null, sponsor: null };
+  }
+}
+
 export { TOKEN_COOKIE, USER_COOKIE, META_COOKIE };

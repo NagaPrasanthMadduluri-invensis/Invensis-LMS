@@ -7,6 +7,7 @@ import Text from "@/components/ui/text";
 import Box from "@/components/ui/box";
 import { useAuth } from "@/hooks/use-auth";
 import { useProfileCompletion } from "@/providers/profile-completion-provider";
+import { PortalSwitcher } from "@/components/layout/portal-switcher";
 
 /**
  * White top bar shared by every portal.
@@ -45,6 +46,7 @@ export function TopNav({ portalLabel = "Invensis Learning", statusSlot = null })
       </Box>
 
       <Box className="flex items-center gap-3">
+        <PortalSwitcher />
         {statusSlot}
 
         <Box

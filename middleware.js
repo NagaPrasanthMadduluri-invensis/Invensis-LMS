@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 const TOKEN_COOKIE = "lms_token";
 const USER_COOKIE  = "lms_user";
+const META_COOKIE  = "lms_meta"; // capabilities + sponsor (client-readable)
 
 // Reachable without auth.
 // `/verify` is public by design: a certificate holder scanning the QR on a
@@ -19,19 +20,37 @@ const PORTAL_HOME = {
   learner: "/dashboard",
 };
 
-// Path prefixes each role is confined to. Roles not listed (learner) own the
-// remaining authenticated routes (dashboard, my-courses, …).
-const ROLE_PREFIX = {
-  admin:   "/admin",
-  trainer: "/trainer",
-  sponsor: "/sponsor",
-};
+// Which portal a path belongs to. The learner portal owns the un-prefixed
+// authenticated routes.
+function portalOf(pathname) {
+  if (pathname.startsWith("/admin")) return "admin";
+  if (pathname.startsWith("/trainer")) return "trainer";
+  if (pathname.startsWith("/sponsor")) return "sponsor";
+  return "learner";
+}
+
+// Which portals this session may enter. The default landing portal (role) is
+// always allowed; sponsor and learner are ADDITIONALLY granted by capabilities
+// (an account can be both — e.g. someone who attends a course and also sponsors
+// others). admin/trainer stay strict to the assigned role. Capabilities come
+// from the client-readable meta cookie; like the role cookie this is UX routing
+// only — the backend's JWT guards are the real access control.
+function portalAccess(role, capabilities) {
+  const caps = capabilities || {};
+  return {
+    admin:   role === "admin",
+    trainer: role === "trainer",
+    sponsor: role === "sponsor" || caps.sponsor === true,
+    learner: role === "learner" || caps.learner === true,
+  };
+}
 
 export function middleware(request) {
   const { pathname } = request.nextUrl;
 
   const tokenCookie = request.cookies.get(TOKEN_COOKIE);
   const userCookie  = request.cookies.get(USER_COOKIE);
+  const metaCookie  = request.cookies.get(META_COOKIE);
 
   let user = null;
   if (userCookie?.value) {
@@ -39,6 +58,15 @@ export function middleware(request) {
       user = JSON.parse(decodeURIComponent(userCookie.value));
     } catch {
       // Invalid cookie — treat as unauthenticated
+    }
+  }
+
+  let capabilities = null;
+  if (metaCookie?.value) {
+    try {
+      capabilities = JSON.parse(decodeURIComponent(metaCookie.value))?.capabilities ?? null;
+    } catch {
+      // Invalid meta cookie — fall back to role-only access below.
     }
   }
 
@@ -65,23 +93,14 @@ export function middleware(request) {
     return response;
   }
 
-  // ── Role-based route protection ──
-  // A role with a dedicated prefix may only browse under that prefix.
-  const myPrefix = ROLE_PREFIX[role];
-
-  if (myPrefix) {
-    // admin / trainer / sponsor: keep them inside their own portal.
-    if (!pathname.startsWith(myPrefix)) {
-      return NextResponse.redirect(new URL(home, request.url));
-    }
-  } else {
-    // learner: block access to any other role's prefixed portal.
-    const ownsPrefixedPortal = Object.values(ROLE_PREFIX).some((prefix) =>
-      pathname.startsWith(prefix)
-    );
-    if (ownsPrefixedPortal) {
-      return NextResponse.redirect(new URL(home, request.url));
-    }
+  // ── Capability-based route protection ──
+  // The request's target portal must be one this session may enter. A dual
+  // learner+sponsor account can browse both portals; everyone else is kept to
+  // the portal(s) their role/capabilities allow, landing on their role's home.
+  const access = portalAccess(role, capabilities);
+  const target = portalOf(pathname);
+  if (!access[target]) {
+    return NextResponse.redirect(new URL(home, request.url));
   }
 
   return NextResponse.next();

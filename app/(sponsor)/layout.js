@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { getUserFromCookieServer } from "@/services/api/auth/auth-api";
+import { getUserFromCookieServer, getSessionMetaFromCookieServer } from "@/services/api/auth/auth-api";
 import { SponsorShell } from "@/components/layout/sponsor-shell";
 
 export default async function SponsorLayout({ children }) {
@@ -11,7 +11,11 @@ export default async function SponsorLayout({ children }) {
     redirect("/login");
   }
 
-  if (user.role !== "sponsor") {
+  // Sponsor portal is open to anyone with the sponsor capability — not just a
+  // sponsor-role account — so a learner who also sponsors others can use it.
+  const { capabilities } = getSessionMetaFromCookieServer(cookieStore);
+  const canSponsor = user.role === "sponsor" || capabilities?.sponsor === true;
+  if (!canSponsor) {
     if (user.role === "admin")   redirect("/admin/dashboard");
     if (user.role === "trainer") redirect("/trainer/dashboard");
     redirect("/dashboard");
